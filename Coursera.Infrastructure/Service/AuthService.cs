@@ -28,7 +28,8 @@ namespace Coursera.Infrastructure.Service
         string LastName,
         /// <summary>The provider's stable, unique identifier for this user (Google: "sub", Facebook: "id").</summary>
         string ProviderKey,
-        string Provider);
+        string Provider,
+        bool EmailVerified);
 
     public class AuthService : IAuthService
     {
@@ -61,7 +62,13 @@ namespace Coursera.Infrastructure.Service
             if (!result.Succeeded)
                 throw new ValidationException(string.Join(",", result.Errors.Select(e => e.Description)));
 
-            await _userManager.AddToRoleAsync(user, "User");
+            var roleResult = await _userManager.AddToRoleAsync(user, "User");
+            if (!roleResult.Succeeded)
+            {
+                // Don't leave a half-created account without a role behind.
+                await _userManager.DeleteAsync(user);
+                throw new ValidationException(string.Join(",", roleResult.Errors.Select(e => e.Description)));
+            }
             var roles = (await _userManager.GetRolesAsync(user)).ToList();
 
             return new UserTokenDto
@@ -89,34 +96,54 @@ namespace Coursera.Infrastructure.Service
 
         public async Task SetRefreshTokenAsync(Guid userId, string refreshToken, DateTime refreshTokenExpiryTime)
         {
-            var user = await _context.Users.Include(u => u.RefreshTokens).FirstOrDefaultAsync(u => u.Id == userId);
-            if (user == null)
+            // Only need to know the user exists — no need to load every token they ever had.
+            var userExists = await _context.Users.AnyAsync(u => u.Id == userId);
+            if (!userExists)
                 throw new NotFoundException("User not found.");
 
-            var token = new RefreshToken
+            // Housekeeping: every login/refresh inserts a row, so without pruning this table
+            // grows forever. Drop this user's dead (revoked or expired) tokens.
+            var now = DateTime.UtcNow;
+            var deadTokens = await _context.RefreshTokens
+                .Where(t => t.UserId == userId && (t.IsRevoked || t.ExpiryDate <= now))
+                .ToListAsync();
+            _context.RefreshTokens.RemoveRange(deadTokens);
+
+            _context.RefreshTokens.Add(new RefreshToken
             {
                 Token = refreshToken,
                 ExpiryDate = refreshTokenExpiryTime,
                 IsRevoked = false,
                 UserId = userId,
-            };
+            });
 
-            await _context.RefreshTokens.AddAsync(token);
             await _context.SaveChangesAsync();
         }
 
         public async Task<UserTokenDto> RefreshTokenAsync(string email, string refreshToken)
         {
-            var user = await _userManager.Users.Include(u => u.RefreshTokens).FirstOrDefaultAsync(u => u.Email == email);
-            if (user == null)
-                throw new UnauthorizedException("Invalid refresh token.");
-
-            var activeToken = user.RefreshTokens.FirstOrDefault(t => t.Token == refreshToken);
-            if (activeToken == null || !activeToken.IsActive)
+            // Look the token up directly (indexed) instead of loading all of the user's tokens.
+            var storedToken = await _context.RefreshTokens.FirstOrDefaultAsync(t => t.Token == refreshToken);
+            if (storedToken == null || !storedToken.IsActive)
                 throw new UnauthorizedException("Invalid or expired refresh token.");
 
-            activeToken.IsRevoked = true;
-            await _context.SaveChangesAsync();
+            var user = await _userManager.FindByIdAsync(storedToken.UserId.ToString());
+            if (user == null || !string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase))
+                throw new UnauthorizedException("Invalid refresh token.");
+
+            // Rotation must be atomic: IsRevoked is a concurrency token, so the UPDATE is
+            // "SET IsRevoked = 1 WHERE Id = @id AND IsRevoked = 0". If two requests race with
+            // the same refresh token, only one wins; the other gets 0 rows affected and is
+            // rejected — a refresh token can never be redeemed twice.
+            storedToken.IsRevoked = true;
+            try
+            {
+                await _context.SaveChangesAsync();
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                throw new UnauthorizedException("Refresh token has already been used.");
+            }
 
             var roles = (await _userManager.GetRolesAsync(user)).ToList();
             return new UserTokenDto
@@ -165,6 +192,10 @@ namespace Coursera.Infrastructure.Service
 
                 if (user != null)
                 {
+                    if (!info.EmailVerified)
+                        throw new UnauthorizedException(
+                            "This email is not verified with the provider. Please sign in with your password.");
+
                     _logger.LogInformation(
                         "Linking {Provider} login to existing account {Email}.", info.Provider, info.Email);
 
@@ -267,7 +298,8 @@ namespace Coursera.Infrastructure.Service
                 FirstName: payload.GivenName ?? "User",
                 LastName: payload.FamilyName ?? "User",
                 ProviderKey: payload.Subject,
-                Provider: "google");
+                Provider: "google",
+                EmailVerified: payload.EmailVerified);
         }
 
         /// <summary>
@@ -289,7 +321,7 @@ namespace Coursera.Infrastructure.Service
             // 1) Validate the token against our app token and check it was issued for OUR app_id
             //    Using app_id|app_secret as the app token avoids issuing a separate app access token call.
             var appToken = $"{appId}|{appSecret}";
-            var debugUrl = $"https://graph.facebook.com/debug_token?input_token={accessToken}&access_token={appToken}";
+            var debugUrl = $"https://graph.facebook.com/debug_token?input_token={Uri.EscapeDataString(accessToken)}&access_token={Uri.EscapeDataString(appToken)}";
             var debugResponse = await client.GetAsync(debugUrl);
 
             if (!debugResponse.IsSuccessStatusCode)
@@ -319,7 +351,7 @@ namespace Coursera.Infrastructure.Service
                 throw new UnauthorizedException("Could not determine Facebook user identity.");
 
             // 2) Fetch profile — email, name, and stable user id
-            var profileUrl = $"https://graph.facebook.com/me?fields=email,first_name,last_name,id&access_token={accessToken}";
+            var profileUrl = $"https://graph.facebook.com/me?fields=email,first_name,last_name,id&access_token={Uri.EscapeDataString(accessToken)}";
             var profileResponse = await client.GetAsync(profileUrl);
 
             if (!profileResponse.IsSuccessStatusCode)
@@ -343,7 +375,9 @@ namespace Coursera.Infrastructure.Service
                 FirstName: firstName,
                 LastName: lastName,
                 ProviderKey: providerKey,
-                Provider: "facebook");
+                Provider: "facebook",
+                // Facebook only exposes confirmed emails through the Graph API.
+                EmailVerified: true);
         }
     }
 }

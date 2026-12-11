@@ -1,4 +1,4 @@
-﻿using Coursera.Domain.Common;
+using Coursera.Domain.Common;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -7,7 +7,11 @@ namespace Coursera.Domain.Entities
 {
     public class Order:BaseEntity
     {
-        private const decimal TaxRate = 0.1m;
+        /// <summary>
+        /// Single source of truth for the tax rate. The cart preview (GetCart) and the
+        /// frontend both use 15%, so the order must charge the same amount the user saw.
+        /// </summary>
+        public const decimal TaxRate = 0.15m;
 
         public Guid UserId { get;private set; }
         public decimal Tax { get; private set; }
@@ -18,7 +22,7 @@ namespace Coursera.Domain.Entities
 
 
         private Order() { }
-        public Order(Guid userId,List<CartItem> cartItems)
+        public Order(Guid userId, IEnumerable<CartItem> cartItems)
         {
             UserId = userId;
             CreatedAt = DateTime.UtcNow;

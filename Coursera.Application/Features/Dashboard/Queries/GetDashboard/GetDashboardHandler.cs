@@ -21,8 +21,12 @@ namespace Coursera.Application.Features.Dashboard.Queries.GetDashboard
             var coursesCount = await _context.Courses.CountAsync(cancellationToken);
             var categoriesCount = await _context.Categories.CountAsync(cancellationToken);
             var instructorsCount = await _context.Instructors.CountAsync(cancellationToken);
-            var startOfMonth = new DateTime(DateTime.UtcNow.Year, DateTime.UtcNow.Month,1);
-            var monthlySales = 0;
+            var now = DateTime.UtcNow;
+            var startOfMonth = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
+            // Was hard-coded to 0 — now the real revenue for the current month.
+            var monthlySales = await _context.Orders
+                .Where(o => o.CreatedAt >= startOfMonth)
+                .SumAsync(o => o.FinalPrice, cancellationToken);
 
             return new DashboardDto
             {

@@ -1,5 +1,6 @@
 using Coursera.Application.Common.DTOs;
 using Coursera.Application.Common.Interfaces;
+using Coursera.Domain.Entities;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using System;
@@ -35,7 +36,7 @@ namespace Coursera.Application.Features.Carts.Queries.GetCart
                 ImagePath = i.Course.ImagePath
             }).ToList();
             var subtotal = courses.Sum(c => c.Price);
-            var tax = subtotal * 0.15m;
+            var tax = subtotal * Order.TaxRate;
             var total = subtotal + tax;
             return new CartDto
             {

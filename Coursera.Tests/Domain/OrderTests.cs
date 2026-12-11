@@ -1,4 +1,4 @@
-using Coursera.Domain.Entities;
+﻿using Coursera.Domain.Entities;
 using FluentAssertions;
 using System;
 using System.Collections.Generic;
@@ -20,8 +20,8 @@ namespace Coursera.Tests.Domain
             };
             var order = new Order(userId, items);
             Assert.Equal(300, order.TotalPrice);
-            Assert.Equal(30, order.Tax);
-            Assert.Equal(330, order.FinalPrice);
+            Assert.Equal(45, order.Tax);   // 15% — same rate the cart shows the user
+            Assert.Equal(345, order.FinalPrice);
         }
 
     }

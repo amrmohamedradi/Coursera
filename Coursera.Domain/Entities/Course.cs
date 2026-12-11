@@ -59,7 +59,7 @@ namespace Coursera.Domain.Entities
         public void UpdateRating(decimal rating)
         {
             if (rating < 0 || rating > 5)
-                throw new ArgumentException("Rating must be between 0 and 5.");
+                throw new Exceptions.DomainException("Rating must be between 0 and 5.");
             Rating = rating;
         }
     }

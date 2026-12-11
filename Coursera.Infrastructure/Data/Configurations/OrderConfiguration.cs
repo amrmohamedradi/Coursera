@@ -14,6 +14,9 @@ namespace Coursera.Infrastructure.Data.Configurations
             builder.HasKey(o => o.Id);
             builder.Property(o => o.UserId)
                 .IsRequired();
+            // Used by "does the user already own this course" and the dashboard monthly sales.
+            builder.HasIndex(o => o.UserId);
+            builder.HasIndex(o => o.CreatedAt);
             builder.Property(o => o.Tax)
                 .HasColumnType("decimal(18,2)");
             builder.Property(o => o.FinalPrice)

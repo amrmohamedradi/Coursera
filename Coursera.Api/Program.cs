@@ -68,16 +68,24 @@ builder.Services.AddSwaggerGen(o =>
         }
     });
 });
+// Allowed origins come from config ("Cors:AllowedOrigins": [...]) so local dev
+// (e.g. http://localhost:5173) can be enabled without touching code.
+var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>();
+if (allowedOrigins is null || allowedOrigins.Length == 0)
+    allowedOrigins = new[] { "https://byway-lime.vercel.app" };
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policy =>
-        policy.WithOrigins("https://byway-lime.vercel.app")
+        policy.WithOrigins(allowedOrigins)
               .AllowAnyMethod()
               .AllowAnyHeader()
               .AllowCredentials());
 });
 
 var app = builder.Build();
+
+app.UseMiddleware<ExceptionMiddleware>();
 
 
     app.UseSwagger();
@@ -86,10 +94,8 @@ var app = builder.Build();
         c.SwaggerEndpoint("/swagger/v1/swagger.json", "Byway API V1");
         c.RoutePrefix = "docs";
     });
-if(app.Environment.IsDevelopment())
-{
-app.UseDeveloperExceptionPage();
-}
+// (Removed explicit UseDeveloperExceptionPage: it sat inside ExceptionMiddleware and
+// turned API errors into HTML pages in Development instead of the JSON contract.)
 
 using (var scope = app.Services.CreateScope())
 {
@@ -116,8 +122,6 @@ using (var scope = app.Services.CreateScope())
         logger.LogError(ex, "An error occurred during migration or seeding.");
     }
 }
-
-app.UseMiddleware<ExceptionMiddleware>();
 
 app.UseHttpsRedirection();
 app.UseCors("AllowFrontend");

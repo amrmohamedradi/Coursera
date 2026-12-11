@@ -23,7 +23,8 @@ namespace Coursera.Api.Controllers
         public async Task<IActionResult> Checkout()
         {
             var userId = Guid.Parse(User.FindFirst(ClaimTypes.NameIdentifier)?.Value
-                            ?? throw new UnauthorizedAccessException("UserId not found in token")); var orderId = await _mediator.Send(new CheckoutCommand(userId));
+                            ?? throw new UnauthorizedAccessException("UserId not found in token"));
+            var orderId = await _mediator.Send(new CheckoutCommand(userId));
             return Ok(new ApiResponse<Guid>(orderId));
         }
         [HttpGet("Success")]
