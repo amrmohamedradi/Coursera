@@ -31,6 +31,7 @@ namespace Coursera.Application.Features.Carts.Queries.GetCart
             var courses = cart.Items.Select(i => new CartItemDto
             {
                 CourseId = i.CourseId,
+                Name = i.Course.Name,
                 Description = i.Course.Description,
                 Price = i.Price,
                 ImagePath = i.Course.ImagePath
