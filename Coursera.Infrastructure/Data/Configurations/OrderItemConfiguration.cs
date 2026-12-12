@@ -14,6 +14,7 @@ namespace Coursera.Infrastructure.Data.Configurations
             builder.Property(oi => oi.Price)
                 .HasColumnType("decimal(18,2)")
                 .IsRequired();
+            builder.HasIndex(oi => oi.CourseId);
         }
     }
 }

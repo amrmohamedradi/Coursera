@@ -1,4 +1,5 @@
-﻿using Coursera.Domain.Common;
+using Coursera.Domain.Common;
+using Coursera.Domain.Exceptions;
 using System;
 using System.Collections.Generic;
 using System.Runtime;
@@ -23,7 +24,7 @@ namespace Coursera.Domain.Entities
         public void AddItem(Guid courseId, decimal price)
         {
             if(Items.Any(i => i.CourseId == courseId))
-                throw new InvalidOperationException("Course is already in the cart.");
+                throw new DomainException("Course is already in the cart.");
             Items.Add(new CartItem(Id, courseId, price));
         }
 
@@ -31,7 +32,7 @@ namespace Coursera.Domain.Entities
         {
             var item = Items.FirstOrDefault(i => i.CourseId == courseId);
             if (item == null)
-                throw new InvalidOperationException("Course not found in the cart.");
+                throw new DomainException("Course not found in the cart.");
             Items.Remove(item);
         }
          public void Clear()

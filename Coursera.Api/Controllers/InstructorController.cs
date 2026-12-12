@@ -1,4 +1,5 @@
 ﻿using Coursera.Application.Common.Constans;
+using Coursera.Application.Common.Exceptions;
 using Coursera.Application.Common.Models;
 using Coursera.Application.Features.Instructors.Commands.CreateInstructor;
 using Coursera.Application.Features.Instructors.Commands.DeleteInstructor;
@@ -21,6 +22,8 @@ namespace Coursera.Api.Controllers
         {
             _mediator = mediator;
         }
+        // Reads are public: course pages need the instructor's name/photo for every visitor.
+        [AllowAnonymous]
         [HttpGet("{id}")]
         public async Task<IActionResult> GetById(Guid id)
         {
@@ -28,6 +31,7 @@ namespace Coursera.Api.Controllers
             return Ok(new ApiResponse<object?>(instructor));
         }
 
+        [AllowAnonymous]
         [HttpGet]
         public async Task<IActionResult> GetAll([FromQuery] int pageNumber = 1, [FromQuery] int pageSize = 10, [FromQuery] string? search = null)
         {
@@ -37,7 +41,7 @@ namespace Coursera.Api.Controllers
         [HttpPost]
         public async Task<IActionResult> Create(CreateInstructorRequest request)
         {
-            var jobTitle = Enum.Parse<JobTitle>(request.JobTitle);
+            var jobTitle = ParseJobTitle(request.JobTitle);
             var id = await _mediator.Send(new CreateInstructorCommand(
                 request.Name,
                 jobTitle,
@@ -48,8 +52,8 @@ namespace Coursera.Api.Controllers
         [HttpPut("{id}")]
         public async Task<IActionResult> Update(Guid id,UpdateInstructorRequest request)
         {
-            var jobTitle = Enum.Parse<JobTitle>(request.JobTitle);
-             await _mediator.Send(new UpdateInstructorCommand(
+            var jobTitle = ParseJobTitle(request.JobTitle);
+            await _mediator.Send(new UpdateInstructorCommand(
                 id,
                 request.Name,
                 jobTitle,
@@ -62,6 +66,14 @@ namespace Coursera.Api.Controllers
         {
             await _mediator.Send(new DeleteInstructorCommand(id));
             return Ok(new ApiResponse<object?>(null));
+        }
+
+        // Enum.Parse threw ArgumentException (HTTP 500) on bad input; return a 400 instead.
+        private static JobTitle ParseJobTitle(string? value)
+        {
+            if (Enum.TryParse<JobTitle>(value, ignoreCase: true, out var jobTitle) && Enum.IsDefined(jobTitle))
+                return jobTitle;
+            throw new ValidationException($"Invalid job title '{value}'. Allowed: {string.Join(", ", Enum.GetNames<JobTitle>())}.");
         }
     }
 }

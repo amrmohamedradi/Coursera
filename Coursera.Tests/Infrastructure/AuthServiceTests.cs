@@ -114,4 +114,53 @@ public class AuthServiceTests
         Assert.Equal("valid-refresh-token", updatedUser.RefreshTokens.First().Token);
         Assert.Equal(refreshTokenExpiryTime, updatedUser.RefreshTokens.First().ExpiryDate);
     }
+
+    [Fact]
+    public async Task RefreshTokenAsync_Should_Reject_A_Token_That_Was_Already_Used()
+    {
+        var user = new ApplicationUser("Test", "User", "test@test.com", "test@test.com");
+        _context.Users.Add(user);
+        await _context.SaveChangesAsync();
+        _userManagerMock.Setup(x => x.FindByIdAsync(user.Id.ToString())).ReturnsAsync(user);
+        _userManagerMock.Setup(x => x.GetRolesAsync(user)).ReturnsAsync(new List<string> { "User" });
+
+        var service = new AuthService(_userManagerMock.Object, _context, _configurationMock.Object, _httpClientFactoryMock.Object, _logger);
+        await service.SetRefreshTokenAsync(user.Id, "one-time-token", DateTime.UtcNow.AddDays(7));
+
+        var first = await service.RefreshTokenAsync("test@test.com", "one-time-token");
+        Assert.Equal(user.Id, first.Id);
+
+        // Replaying the same refresh token must fail (rotation).
+        await Assert.ThrowsAsync<UnauthorizedException>(() => service.RefreshTokenAsync("test@test.com", "one-time-token"));
+    }
+
+    [Fact]
+    public async Task RefreshTokenAsync_Should_Reject_Token_For_A_Different_Email()
+    {
+        var user = new ApplicationUser("Test", "User", "test@test.com", "test@test.com");
+        _context.Users.Add(user);
+        await _context.SaveChangesAsync();
+        _userManagerMock.Setup(x => x.FindByIdAsync(user.Id.ToString())).ReturnsAsync(user);
+
+        var service = new AuthService(_userManagerMock.Object, _context, _configurationMock.Object, _httpClientFactoryMock.Object, _logger);
+        await service.SetRefreshTokenAsync(user.Id, "token-x", DateTime.UtcNow.AddDays(7));
+
+        await Assert.ThrowsAsync<UnauthorizedException>(() => service.RefreshTokenAsync("attacker@test.com", "token-x"));
+    }
+
+    [Fact]
+    public async Task SetRefreshTokenAsync_Should_Prune_Expired_And_Revoked_Tokens()
+    {
+        var user = new ApplicationUser("Test", "User", "test@test.com", "test@test.com");
+        _context.Users.Add(user);
+        _context.RefreshTokens.Add(new RefreshToken { Token = "expired", ExpiryDate = DateTime.UtcNow.AddDays(-1), UserId = user.Id });
+        _context.RefreshTokens.Add(new RefreshToken { Token = "revoked", ExpiryDate = DateTime.UtcNow.AddDays(1), IsRevoked = true, UserId = user.Id });
+        await _context.SaveChangesAsync();
+
+        var service = new AuthService(_userManagerMock.Object, _context, _configurationMock.Object, _httpClientFactoryMock.Object, _logger);
+        await service.SetRefreshTokenAsync(user.Id, "fresh", DateTime.UtcNow.AddDays(7));
+
+        var tokens = await _context.RefreshTokens.Where(t => t.UserId == user.Id).Select(t => t.Token).ToListAsync();
+        Assert.Equal(new[] { "fresh" }, tokens);
+    }
 }

@@ -12,6 +12,8 @@ namespace Coursera.Infrastructure.Data.Configurations
         {
             builder.HasKey(ci => ci.Id);
             builder.Property(ci => ci.Price).HasColumnType("decimal(18,2)").IsRequired();
+            // A course can appear only once per cart, even under concurrent requests.
+            builder.HasIndex(ci => new { ci.CartId, ci.CourseId }).IsUnique();
         }
     }
 }
