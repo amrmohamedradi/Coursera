@@ -72,9 +72,12 @@ builder.Services.AddSwaggerGen(o =>
 });
 // Allowed origins come from config ("Cors:AllowedOrigins": [...]) so local dev
 // (e.g. http://localhost:5173) can be enabled without touching code.
-var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>();
-if (allowedOrigins is null || allowedOrigins.Length == 0)
-    allowedOrigins = new[] { "https://byway-lime.vercel.app" };
+// The production frontend is always allowed, whatever environment the server runs in;
+// config can only add origins (e.g. localhost in Development), never remove it.
+var allowedOrigins = new[] { "https://byway-lime.vercel.app" }
+    .Concat(builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? Array.Empty<string>())
+    .Distinct(StringComparer.OrdinalIgnoreCase)
+    .ToArray();
 
 // Rate limit the auth endpoints per client IP to slow down password guessing
 // and account-creation spam. Other endpoints are not limited.
