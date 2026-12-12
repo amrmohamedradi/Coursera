@@ -6,10 +6,12 @@ using Coursera.Application.Features.Auth.Register;
 using MediatR;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Coursera.Api.Controllers
 {
     [Route("api/[controller]")]
+    [EnableRateLimiting("auth")]
     [ApiController]
     public class AuthController : ControllerBase
     {

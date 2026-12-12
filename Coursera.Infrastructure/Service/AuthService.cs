@@ -82,8 +82,20 @@ namespace Coursera.Infrastructure.Service
         public async Task<UserTokenDto> LoginAsync(string email, string password)
         {
             var user = await _userManager.FindByEmailAsync(email);
-            if (user == null || !await _userManager.CheckPasswordAsync(user, password))
+            if (user == null)
                 throw new UnauthorizedException("Invalid email or password.");
+
+            // Brute-force protection: lock the account for a while after repeated failures.
+            if (await _userManager.IsLockedOutAsync(user))
+                throw new UnauthorizedException("Too many failed attempts. Try again in a few minutes.");
+
+            if (!await _userManager.CheckPasswordAsync(user, password))
+            {
+                await _userManager.AccessFailedAsync(user);
+                throw new UnauthorizedException("Invalid email or password.");
+            }
+
+            await _userManager.ResetAccessFailedCountAsync(user);
 
             var roles = (await _userManager.GetRolesAsync(user)).ToList();
             return new UserTokenDto

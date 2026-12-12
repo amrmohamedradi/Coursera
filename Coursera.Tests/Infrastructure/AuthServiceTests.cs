@@ -67,6 +67,32 @@ public class AuthServiceTests
     }
 
     [Fact]
+    public async Task LoginAsync_Should_Record_Failure_When_Password_Is_Wrong()
+    {
+        var user = new ApplicationUser("Test", "User", "Test", "test@test.com");
+        _userManagerMock.Setup(x => x.FindByEmailAsync(user.Email!)).ReturnsAsync(user);
+        _userManagerMock.Setup(x => x.IsLockedOutAsync(user)).ReturnsAsync(false);
+        _userManagerMock.Setup(x => x.CheckPasswordAsync(user, "wrong")).ReturnsAsync(false);
+        var service = new AuthService(_userManagerMock.Object, _context, _configurationMock.Object, _httpClientFactoryMock.Object, _logger);
+
+        await Assert.ThrowsAsync<UnauthorizedException>(() => service.LoginAsync(user.Email!, "wrong"));
+        _userManagerMock.Verify(x => x.AccessFailedAsync(user), Times.Once);
+    }
+
+    [Fact]
+    public async Task LoginAsync_Should_Reject_Locked_Out_User_Even_With_Correct_Password()
+    {
+        var user = new ApplicationUser("Test", "User", "Test", "test@test.com");
+        _userManagerMock.Setup(x => x.FindByEmailAsync(user.Email!)).ReturnsAsync(user);
+        _userManagerMock.Setup(x => x.IsLockedOutAsync(user)).ReturnsAsync(true);
+        _userManagerMock.Setup(x => x.CheckPasswordAsync(user, "Password123!")).ReturnsAsync(true);
+        var service = new AuthService(_userManagerMock.Object, _context, _configurationMock.Object, _httpClientFactoryMock.Object, _logger);
+
+        await Assert.ThrowsAsync<UnauthorizedException>(() => service.LoginAsync(user.Email!, "Password123!"));
+        _userManagerMock.Verify(x => x.CheckPasswordAsync(It.IsAny<ApplicationUser>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
     public async Task LoginAsync_Should_Throw_When_User_Not_Found()
     {
         var email = "test@test.com";
