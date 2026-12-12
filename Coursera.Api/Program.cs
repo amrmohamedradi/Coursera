@@ -1,3 +1,5 @@
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.RateLimiting;
 using Coursera.Api.Middlewares;
 using Coursera.Application;
 using Coursera.Application.Common.Models;
@@ -74,6 +76,28 @@ var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get
 if (allowedOrigins is null || allowedOrigins.Length == 0)
     allowedOrigins = new[] { "https://byway-lime.vercel.app" };
 
+// Rate limit the auth endpoints per client IP to slow down password guessing
+// and account-creation spam. Other endpoints are not limited.
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("auth", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }));
+    options.OnRejected = async (context, token) =>
+    {
+        context.HttpContext.Response.ContentType = "application/json";
+        await context.HttpContext.Response.WriteAsync(
+            "{\"success\":false,\"message\":\"Too many requests. Please wait a minute and try again.\"}", token);
+    };
+});
+
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policy =>
@@ -114,7 +138,8 @@ using (var scope = app.Services.CreateScope())
         var userManager = service.GetRequiredService<UserManager<ApplicationUser>>();
 
         logger.LogInformation("Seeding roles...");
-        await RoleSeeder.SeedAsync(roleManager, userManager);
+        await RoleSeeder.SeedAsync(roleManager, userManager,
+            builder.Configuration["Admin:Password"], builder.Configuration["Admin:Email"], logger);
         logger.LogInformation("Seeding completed.");
     }
     catch (Exception ex)
@@ -123,8 +148,18 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
+app.Use(async (context, next) =>
+{
+    var headers = context.Response.Headers;
+    headers["X-Content-Type-Options"] = "nosniff";
+    headers["X-Frame-Options"] = "DENY";
+    headers["Referrer-Policy"] = "no-referrer";
+    await next();
+});
+
 app.UseHttpsRedirection();
 app.UseCors("AllowFrontend");
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
